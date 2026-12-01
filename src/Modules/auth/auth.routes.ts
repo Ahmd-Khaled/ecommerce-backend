@@ -57,6 +57,9 @@ router.post(
 // POST /api/v1/auth/login
 router.post('/login', loginLimiter, validations(loginSchema), authController.login);
 
+// Refresh Token
+router.post('/refresh-token', validations(refreshTokenSchema), authController.refreshToken);
+
 // POST /api/v1/auth/test-revoke
 router.post('/test-revoke', developmentOnly, authentication(), authController.testRevoke);
 
@@ -71,8 +74,7 @@ router.post(
 // Logout from all devices
 router.post('/logout-all', authentication(), authController.logoutAllDevices);
 
-// Refresh Token
-router.post('/refresh-token', validations(refreshTokenSchema), authController.refreshToken);
+
 
 // Get Profile
 router.get('/profile', authentication(), authController.getProfile);

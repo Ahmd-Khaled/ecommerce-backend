@@ -15,7 +15,7 @@ export abstract class DatabaseRepository<
   TVirtuals = {},
   THydratedDocument extends HydratedDocument<TDocument> = HydratedDocument<TDocument>,
 > {
-  constructor(protected readonly model: Model<TDocument, {}, {}, TVirtuals, THydratedDocument>) {}
+  constructor(protected readonly model: Model<TDocument, {}, {}, TVirtuals, THydratedDocument>) { }
 
   // Create a new document
   async create({
@@ -54,6 +54,7 @@ export abstract class DatabaseRepository<
     return await docs.exec();
   }
 
+  // Offset Pagination
   async paginate({
     filter = {},
     options = {},
@@ -88,6 +89,88 @@ export abstract class DatabaseRepository<
       docs: await docs.exec(),
     };
   }
+
+
+  // Cursor-based Pagination
+  async cursorPaginate({
+    filter = {},
+    cursor,
+    limit = 10,
+    select = {},
+    options = {},
+  }: {
+    filter?: QueryFilter<TDocument>;
+    cursor?: string | null;
+    limit?: number;
+    select?: ProjectionType<TDocument>;
+    options?: Omit<QueryOptions<TDocument>, 'skip' | 'limit' | 'sort'>;
+  }): Promise<{
+    docs: THydratedDocument[];
+    limit: number;
+    hasNextPage: boolean;
+    nextCursor: string | null;
+  }> {
+    // Validate and normalize limit
+    const safeLimit = Math.min(
+      Math.max(1, Math.floor(limit || 10)),
+      100,
+    );
+
+    // Build cursor filter
+    let cursorFilter: QueryFilter<TDocument> = filter;
+
+    if (cursor) {
+      if (!/^[0-9a-fA-F]{24}$/.test(cursor)) {
+        throw new Error('Invalid pagination cursor');
+      }
+
+      cursorFilter = {
+        $and: [
+          filter,
+          {
+            _id: {
+              $lt: new Types.ObjectId(cursor),
+            },
+          },
+        ],
+      } as QueryFilter<TDocument>;
+    }
+
+    // Fetch one extra document to detect the next page
+    const query = this.model
+      .find(cursorFilter, select, {
+        ...options,
+        limit: safeLimit + 1,
+      })
+      .sort({ _id: -1 });
+
+    // Apply populate if provided
+    if (options.populate) {
+      query.populate(options.populate as PopulateOptions[]);
+    }
+
+    const results = await query.exec();
+
+    // Check whether another page exists
+    const hasNextPage = results.length > safeLimit;
+
+    // Return only the requested number of documents
+    const docs = results.slice(0, safeLimit) as THydratedDocument[];
+
+    // Generate the next cursor from the last returned document
+    const lastDoc = docs[docs.length - 1];
+    const nextCursor = hasNextPage && lastDoc
+      ? String(lastDoc._id)
+      : null;
+
+    return {
+      docs,
+      limit: safeLimit,
+      hasNextPage,
+      nextCursor,
+    };
+  }
+
 
   // Find a document
   async findOne({

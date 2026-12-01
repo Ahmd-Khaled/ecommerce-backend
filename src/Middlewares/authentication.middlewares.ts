@@ -1,10 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import { setVerifiedActor } from '../Utils/logging/context';
-
 import { type HUserDocument, RoleEnum } from '../DB/models/user/user.interface';
-
 import { decodedToken, TokenTypeEnum } from '../Utils/security/token';
-
 import { ForbiddenException, UnauthorizedException } from '../Utils/response/error.response';
 
 export const authentication = (

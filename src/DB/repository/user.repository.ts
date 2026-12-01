@@ -93,7 +93,7 @@ class UserRepository extends DatabaseRepository<IUser, IUserVirtuals, HUserDocum
    * Increment failed attempts only if this OTP is still active.
    * The filter makes the increment atomic and caps attempts at 5.
    */
-  async incrementConfirmEmailOTPAttempts(
+  async incrementConfirmEmailOTPAttemptsOld(
     userId: Types.ObjectId,
     otpHash: string,
     maxAttempts: number,
@@ -142,6 +142,63 @@ class UserRepository extends DatabaseRepository<IUser, IUserVirtuals, HUserDocum
 
     return attempts;
   }
+
+
+
+  async incrementConfirmEmailOTPAttempts(
+    userId: Types.ObjectId,
+    otpHash: string,
+    maxAttempts: number,
+  ): Promise<number | null> {
+    const user = await this.model
+      .findOneAndUpdate(
+        {
+          _id: userId,
+          confirmedAt: { $exists: false },
+          confirmEmailOTP: otpHash,
+          confirmEmailOTPExpiresAt: { $gt: new Date() },
+          confirmEmailOTPAttempts: { $lt: maxAttempts },
+        },
+        [
+          {
+            $set: {
+              confirmEmailOTPAttempts: {
+                $add: [
+                  { $ifNull: ['$confirmEmailOTPAttempts', 0] },
+                  1,
+                ],
+              },
+            },
+          },
+          {
+            $set: {
+              confirmEmailOTP: {
+                $cond: [
+                  { $gte: ['$confirmEmailOTPAttempts', maxAttempts] },
+                  '$$REMOVE',
+                  '$confirmEmailOTP',
+                ],
+              },
+              confirmEmailOTPExpiresAt: {
+                $cond: [
+                  { $gte: ['$confirmEmailOTPAttempts', maxAttempts] },
+                  '$$REMOVE',
+                  '$confirmEmailOTPExpiresAt',
+                ],
+              },
+            },
+          },
+        ],
+        {
+          returnDocument: 'after',
+        },
+      )
+      .select('+confirmEmailOTPAttempts')
+      .exec();
+
+    return user?.confirmEmailOTPAttempts ?? null;
+  }
+
 
   /**
    * Consume the OTP and verify the account atomically.
