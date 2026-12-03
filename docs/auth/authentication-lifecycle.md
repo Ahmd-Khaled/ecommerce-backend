@@ -40,7 +40,7 @@ The User model's document `pre('save')` hook hashes the password and modified co
 
 ### Confirm email
 
-`POST /confirm-email` validates email and OTP and uses an OTP-specific IP limiter. The service explicitly selects hidden OTP fields, rejects absent/already-confirmed/expired/exhausted state, and compares the submitted value with the stored bcrypt hash.
+`POST /confirm-email` validates email and OTP and uses an OTP-specific IP limiter. The service explicitly selects hidden OTP fields, rejects absent/already-confirmed/expired/exhausted state, and compares the submitted value with the stored HMAC-SHA256 digest using constant-time comparison.
 
 - Wrong code: an atomic repository update increments attempts only if the same OTP hash is still current and unexpired. The maximum is five; the code is cleared at the threshold. Threshold attempts are logged without email, OTP, password, or request body.
 - Correct code: an atomic update verifies the same hash is still active, sets `confirmedAt`, and unsets the OTP, expiry, attempts, and resend metadata.
@@ -186,6 +186,7 @@ Email is queued through BullMQ in Redis. Queue jobs retry up to five times with 
 - `ACCESS_USER_TOKEN_SECRET` and `REFRESH_USER_TOKEN_SECRET`: customer signing keys.
 - `ACCESS_EXPIRES_IN` and `REFRESH_EXPIRES_IN`: positive integer seconds used by both user and admin token creation.
 - `SALT_ROUNDS`: bcrypt work factor.
+- `OTP_HASH_SECRET`: required independent server secret for confirmation and reset OTP HMACs. Generate at least 32 random bytes (for example, hex encoded), keep outside the database, and share across application instances. Missing or blank configuration fails OTP operations closed. Stored records contain a version, random issuance nonce, and digest. Deploying this format invalidates legacy bcrypt OTPs; users must request new codes. Rotating the secret also invalidates outstanding codes. Password hashing remains bcrypt.
 - `GOOGLE_CLIENT_ID`: Google token audience for Google login/link.
 - `REDIS_URL`: BullMQ email queue connection.
 - SMTP settings are consumed by `send.email.ts`.

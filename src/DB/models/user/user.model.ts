@@ -11,7 +11,7 @@ import type {
 
 import { GenderEnum, RoleEnum } from './user.interface';
 
-import { generateHash } from '../../../Utils/security/hash';
+import { generateHash, generateOTPHash } from '../../../Utils/security/hash';
 import { enqueueEmail } from '../../../Utils/email/email.queue';
 
 // ============================================================================
@@ -430,7 +430,7 @@ UserSchema.pre('save', async function () {
       // Temporarily preserve the original OTP for the email event.
       locals.confirmEmailPlainOTP = plainOTP;
 
-      this.confirmEmailOTP = await generateHash(plainOTP);
+      this.confirmEmailOTP = await generateOTPHash(plainOTP);
     }
   }
 
@@ -439,7 +439,7 @@ UserSchema.pre('save', async function () {
   // --------------------------------------------------------------------------
 
   if (this.isModified('resetPasswordOTP') && this.resetPasswordOTP) {
-    this.resetPasswordOTP = await generateHash(this.resetPasswordOTP);
+    this.resetPasswordOTP = await generateOTPHash(this.resetPasswordOTP);
   }
 });
 

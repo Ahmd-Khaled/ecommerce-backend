@@ -152,3 +152,68 @@ test('HTTP Google login validates input, sets HttpOnly cookie, and protects link
   assert.equal(result.tokens.accessToken, 'app-access');
   assert.equal((await post('google/link', { idToken: 'header.payload.signature', currentPassword: 'Password123!' })).status, 401);
 });
+
+for (const existing of [undefined, null, 'google-123']) {
+  test(`linking always performs guarded update, existing=${existing}`, async t => {
+    const { user } = fixture(t); user.googleSub = existing; user.password = 'hash';
+    t.mock.method(repo, 'findUserByIdWithPassword', async () => user);
+    t.mock.method(hash, 'compareHash', async () => true);
+    const update = t.mock.method(UserModel, 'findOneAndUpdate', (filter, changes) => {
+      assert.deepEqual(filter, { _id: user._id, googleSub: { $in: [null, 'google-123'] },
+        password: 'hash', tokenVersion: 0, role: user.role, email: user.email,
+        deletedAt: null, confirmedAt: { $ne: null }, freezedAt: null });
+      assert.deepEqual(changes, { $set: { googleSub: 'google-123' } });
+      return { exec: async () => user };
+    });
+    await authService.linkGoogle(user._id, { idToken: 'header.payload.signature', currentPassword: 'correct' }, 0);
+    assert.equal(update.mock.callCount(), 1);
+  });
+}
+for (const scenario of ['email-conflict', 'stale-session', 'invalid-token', 'deleted', 'unconfirmed', 'no-password', 'repeat-wrong-password', 'repeat-state-change']) {
+  test(`link rejects ${scenario}`, async t => {
+    const { user } = fixture(t); user.password = 'hash';
+    if (!scenario.startsWith('repeat')) delete user.googleSub;
+    t.mock.method(repo, 'findUserByIdWithPassword', async () => user);
+    t.mock.method(hash, 'compareHash', async () => scenario !== 'repeat-wrong-password');
+    let status = 401;
+    if (scenario === 'email-conflict') {
+      status = 409; t.mock.method(repo, 'findByEmail', async () => ({ _id: new Types.ObjectId() }));
+    }
+    if (scenario === 'stale-session') user.tokenVersion = 1;
+    if (scenario === 'invalid-token') t.mock.method(OAuth2Client.prototype, 'verifyIdToken', async () => { throw Error('invalid'); });
+    if (scenario === 'deleted') user.deletedAt = new Date();
+    if (scenario === 'unconfirmed') { delete user.confirmedAt; status = 403; }
+    if (scenario === 'no-password') delete user.password;
+    t.mock.method(repo, 'linkGoogle', async () => {
+      assert.equal(scenario, 'repeat-state-change'); return null;
+    });
+    if (scenario === 'repeat-state-change') status = 409;
+    await assert.rejects(authService.linkGoogle(user._id, { idToken: 'header.payload.signature', currentPassword: 'correct' }, 0), { statusCode: status });
+  });
+}
+test('different third-party Google email links only with local password and never changes local email', async t => {
+  const { user } = fixture(t, { email: 'third-party@example.org' });
+  delete user.googleSub; user.password = 'hash';
+  t.mock.method(repo, 'findUserByIdWithPassword', async () => user);
+  t.mock.method(hash, 'compareHash', async () => true);
+  t.mock.method(repo, 'linkGoogle', async (account, sub) => {
+    assert.equal(account.email, 'test@example.com'); assert.equal(sub, 'google-123'); return account;
+  });
+  await authService.linkGoogle(user._id, { idToken: 'header.payload.signature', currentPassword: 'correct' });
+});
+
+test('index verification fails closed when database does not report the required index', async t => {
+  const { ensureGoogleIdentityIndex } = require('../dist/DB/google-identity-index');
+  t.mock.method(UserModel.collection, 'createIndex', async (key, options) => {
+    assert.deepEqual(key, { googleSub: 1 });
+    assert.deepEqual(options, { unique: true, partialFilterExpression: { googleSub: { $type: 'string' } } });
+  });
+  t.mock.method(UserModel.collection, 'listIndexes', () => ({ toArray: async () => [{ key: { googleSub: 1 }, unique: false }] }));
+  await assert.rejects(ensureGoogleIdentityIndex(), /Required unique Google identity index/);
+});
+for (const claims of [{ sub: 123 }, { sub: '   ' }, { email: {} }, { email: '   ' }, { email: 'invalid' }]) {
+  test(`malformed Google identity fails closed: ${JSON.stringify(claims)}`, async t => {
+    fixture(t, claims);
+    await assert.rejects(login(), { statusCode: 401 });
+  });
+}

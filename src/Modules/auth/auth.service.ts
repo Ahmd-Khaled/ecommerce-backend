@@ -26,23 +26,25 @@ import {
 import { userRepository } from '../../DB/repository/user.repository';
 import { BadRequestException, ConflictException } from '../../Utils/response/error.response';
 
-import { compareHash, generateHash } from '../../Utils/security/hash';
+import { compareHash, generateHash, compareOTPHash, generateOTPHash } from '../../Utils/security/hash';
 import { generateOTP } from '../../Utils/generateOTP';
 import { monitorOTPFailure } from '../../Utils/security/otp-monitor';
 import { enqueueEmail } from '../../Utils/email/email.queue';
 
 import { UnauthorizedException, ForbiddenException } from '../../Utils/response/error.response';
 
-const OTP_EXPIRATION_MINUTES = 10;
-const OTP_RESEND_COOLDOWN_SECONDS = 60;
-const OTP_RESEND_WINDOW_HOURS = 1;
-const MAX_OTP_RESENDS_PER_WINDOW = 5;
+import {
+  OTP_EXPIRATION_MINUTES,
+  OTP_RESEND_COOLDOWN_SECONDS,
+  OTP_RESEND_WINDOW_HOURS,
+  MAX_OTP_RESENDS_PER_WINDOW,
+  RESET_PASSWORD_OTP_TTL,
+  RESET_PASSWORD_RESEND_COOLDOWN,
+  RESET_PASSWORD_RESEND_WINDOW,
+  RESET_PASSWORD_MAX_SENDS,
+  RESET_PASSWORD_MAX_ATTEMPTS,
+} from '../../Utils/constants/auth.constants';
 
-const RESET_PASSWORD_OTP_TTL = 10 * 60 * 1000; // 10 minutes
-const RESET_PASSWORD_RESEND_COOLDOWN = 60 * 1000; // 60 seconds
-const RESET_PASSWORD_RESEND_WINDOW = 10 * 60 * 1000; // 10 minutes
-const RESET_PASSWORD_MAX_SENDS = 5;
-const RESET_PASSWORD_MAX_ATTEMPTS = 5;
 const FORGOT_PASSWORD_RESPONSE =
   'If an eligible account exists, a password reset code has been sent to its email address.';
 
@@ -99,27 +101,43 @@ class AuthService {
       }
     }
     this.checkGoogleAccount(user);
-    const credentials = await createLoginCredentials(user);
+    const {
+      accessToken,
+      refreshToken,
+      signatureLevel,
+    } = await createLoginCredentials(user);
     return {
       message: 'Login successful',
-      user: { id: user._id.toString(), firstName: user.firstName, lastName: user.lastName,
-        username: user.username, email: user.email, role: user.role },
-      tokens: { accessToken: credentials.accessToken, refreshToken: credentials.refreshToken,
-        tokenType: credentials.signatureLevel },
+      user: {
+        id: user._id.toString(), firstName: user.firstName, lastName: user.lastName,
+        username: user.username, email: user.email, role: user.role
+      },
+      tokens: {
+        accessToken: accessToken,
+        refreshToken: refreshToken,
+        tokenType: signatureLevel
+      },
     };
   }
 
-  async linkGoogle(userId: Types.ObjectId, data: IGoogleLinkDTO) {
+  async linkGoogle(userId: Types.ObjectId, data: IGoogleLinkDTO, authenticatedTokenVersion?: number) {
     const user = await userRepository.findUserByIdWithPassword(userId);
     if (!user || !user.password || !await compareHash(data.currentPassword, user.password)) {
       throw new UnauthorizedException('Current password is incorrect');
     }
     this.checkGoogleAccount(user);
+    if (authenticatedTokenVersion !== undefined && user.tokenVersion !== authenticatedTokenVersion) {
+      throw new UnauthorizedException('Account changed. Please login again.');
+    }
     const identity = await verifyGoogleToken(data.idToken);
-    if (user.googleSub === identity.sub) return { message: 'Google account linked successfully' };
-    if (user.googleSub) throw new ConflictException('A Google account is already linked');
-    const owner = await userRepository.findByEmail(identity.email);
-    if (owner && !owner._id.equals(user._id)) throw new ConflictException('Google email belongs to another account');
+    if (user.googleSub && user.googleSub !== identity.sub) throw new ConflictException('A Google account is already linked');
+    // Password proof authorizes this link. Never merge accounts or replace the
+    // local email based on Google email, which may be a third-party address.
+    // Existing links remain identified by sub even when Google email changes.
+    if (user.googleSub !== identity.sub) {
+      const owner = await userRepository.findByEmail(identity.email);
+      if (owner && !owner._id.equals(user._id)) throw new ConflictException('Google email belongs to another account');
+    }
     try {
       const linked = await userRepository.linkGoogle(user, identity.sub);
       if (!linked) throw new ConflictException('Account changed. Please login again and retry linking.');
@@ -195,7 +213,7 @@ class AuthService {
       throw invalidOTP();
     }
 
-    const isOTPValid = await compareHash(otp, user.confirmEmailOTP);
+    const isOTPValid = await compareOTPHash(otp, user.confirmEmailOTP);
 
     if (!isOTPValid) {
       const attempts = await userRepository.incrementConfirmEmailOTPAttempts(
@@ -265,7 +283,7 @@ class AuthService {
     }
 
     const otp = generateOTP();
-    const otpHash = await generateHash(otp);
+    const otpHash = await generateOTPHash(otp);
 
     const windowStartedAt = windowExpired ? now : previousWindowStartedAt;
 
@@ -675,7 +693,7 @@ class AuthService {
 
     const otp = generateOTP();
 
-    const otpHash = await generateHash(otp);
+    const otpHash = await generateOTPHash(otp);
 
     const sentAt = now;
 
@@ -732,7 +750,7 @@ class AuthService {
     }
 
     // 3. Verify the submitted OTP.
-    const isOTPValid = await compareHash(data.otp, user.resetPasswordOTP);
+    const isOTPValid = await compareOTPHash(data.otp, user.resetPasswordOTP);
 
     if (!isOTPValid) {
       const attempts = await userRepository.incrementResetPasswordOTPAttempts({
@@ -785,6 +803,7 @@ class AuthService {
     const isReset = await userRepository.resetPasswordAndInvalidateSessions({
       userId: user._id,
       otpHash: user.resetPasswordOTP,
+      currentPasswordHash: user.password,
       newPasswordHash,
       now,
     });

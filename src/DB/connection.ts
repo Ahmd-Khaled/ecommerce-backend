@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { setTimeout as delay } from 'node:timers/promises';
+import { ensureGoogleIdentityIndex } from './google-identity-index';
 
 const connectDB = async (): Promise<void> => {
   const mongoURI = process.env.MONGO_URI;
@@ -15,6 +16,7 @@ const connectDB = async (): Promise<void> => {
         // Allow time for Atlas discovery and replica-set elections.
         serverSelectionTimeoutMS: 30000,
       });
+      await ensureGoogleIdentityIndex();
       console.log(`MongoDB Connected: ${conn.connection.host}`);
       return;
     } catch (error) {

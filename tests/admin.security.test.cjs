@@ -38,6 +38,29 @@ function fixture(t, role = 'admin') {
   return { admin, user, revoked };
 }
 
+test('database version increments invalidate access and refresh tokens for both identities', async t => {
+  const { admin, user } = fixture(t);
+  for (const [account, issue, verify] of [
+    [user, userToken.createLoginCredentials, (value, type, allowRevoked) =>
+      userToken.decodedToken({ authorization: `user ${value}`, tokenType: type, allowRevoked })],
+    [admin, adminToken.createAdminCredentials, (value, type, allowRevoked) =>
+      adminToken.decodedAdminToken(`admin ${value}`, type, allowRevoked)],
+  ]) {
+    const credentials = await issue(account);
+    for (const [key, type] of [['accessToken', userToken.TokenTypeEnum.ACCESS], ['refreshToken', userToken.TokenTypeEnum.REFRESH]]) {
+      await verify(credentials[key], type, false);
+    }
+    account.tokenVersion++;
+    for (const [key, type] of [['accessToken', userToken.TokenTypeEnum.ACCESS], ['refreshToken', userToken.TokenTypeEnum.REFRESH]]) {
+      for (const allowRevoked of [false, true]) {
+        await assert.rejects(verify(credentials[key], type, allowRevoked), { statusCode: 401 });
+      }
+      const fresh = await issue(account);
+      await verify(fresh[key], type, false);
+    }
+  }
+});
+
 test('tokens cannot cross identities or token types even with identical IDs and secrets', async t => {
   const { admin, user } = fixture(t);
   const a = await adminToken.createAdminCredentials(admin), u = await userToken.createLoginCredentials(user);

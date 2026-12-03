@@ -14,8 +14,8 @@ export async function verifyGoogleToken(idToken: string) {
   } catch {
     throw new UnauthorizedException('Invalid or expired Google ID token');
   }
-  if (!payload || !payload.sub || payload.sub.length > 255 ||
-      !payload.email || payload.email.length > 254 ||
+  if (!payload || typeof payload.sub !== 'string' || !payload.sub.trim() || payload.sub.length > 255 ||
+      typeof payload.email !== 'string' || !/^[^\s@]+@[^\s@]+$/.test(payload.email.trim()) || payload.email.length > 254 ||
       !Number.isFinite(payload.exp) || payload.exp * 1000 <= Date.now()) {
     throw new UnauthorizedException('Invalid or expired Google ID token');
   }

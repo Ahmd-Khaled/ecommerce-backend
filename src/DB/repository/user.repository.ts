@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import { RESET_PASSWORD_MAX_ATTEMPTS } from '../../Utils/constants/auth.constants';
 
 import { DatabaseRepository } from './db.repository';
 
@@ -22,9 +23,12 @@ class UserRepository extends DatabaseRepository<IUser, IUserVirtuals, HUserDocum
     if (!user.password) return null;
     return this.model.findOneAndUpdate({
       _id: user._id,
-      googleSub: { $exists: false },
+      googleSub: { $in: [null, googleSub] },
       password: user.password,
       tokenVersion: user.tokenVersion,
+      role: user.role,
+      email: user.email,
+      deletedAt: null,
       confirmedAt: { $ne: null },
       freezedAt: null,
     }, { $set: { googleSub } }, { returnDocument: 'after', runValidators: true }).exec();
@@ -497,18 +501,22 @@ class UserRepository extends DatabaseRepository<IUser, IUserVirtuals, HUserDocum
   async resetPasswordAndInvalidateSessions(params: {
     userId: Types.ObjectId;
     otpHash: string;
+    currentPasswordHash: string | undefined;
     newPasswordHash: string;
     now: Date;
   }): Promise<boolean> {
-    const { userId, otpHash, newPasswordHash, now } = params;
+    const { userId, otpHash, currentPasswordHash, newPasswordHash, now } = params;
 
     const result = await this.model
       .updateOne(
         {
           _id: userId,
           resetPasswordOTP: otpHash,
+          // Match the password snapshot used by the service's comparison.
+          // null also matches a missing password on passwordless accounts.
+          password: currentPasswordHash ?? null,
           resetPasswordOTPExpiresAt: { $gt: now },
-          resetPasswordOTPAttempts: { $lt: 5 },
+          resetPasswordOTPAttempts: { $lt: RESET_PASSWORD_MAX_ATTEMPTS },
         },
         {
           $set: {

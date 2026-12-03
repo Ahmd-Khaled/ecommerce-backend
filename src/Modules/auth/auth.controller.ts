@@ -33,7 +33,7 @@ class AuthController {
 
   linkGoogle: RequestHandler = async (req, res): Promise<void> => {
     if (!req.user) throw new UnauthorizedException('Missing authenticated user');
-    const result = await authService.linkGoogle(req.user._id, req.body as IGoogleLinkDTO);
+    const result = await authService.linkGoogle(req.user._id, req.body as IGoogleLinkDTO, req.user.tokenVersion);
     res.setHeader('Cache-Control', 'no-store');
     res.status(200).json({ success: true, ...result });
   };
