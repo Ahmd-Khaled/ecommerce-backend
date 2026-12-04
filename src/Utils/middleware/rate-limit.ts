@@ -27,6 +27,7 @@ export const resetPasswordLimiter = createLimiter(5, 10 * MINUTE);
 export const productsLimiter = createLimiter(300);
 export const categoriesLimiter = createLimiter(300);
 export const usersLimiter = createLimiter(100);
+export const profileUpdateLimiter = createLimiter(60);
 export const cartLimiter = createLimiter(150);
 
 // Checkout and payment operations should be less frequent.

@@ -26,6 +26,7 @@ import {
   resendEmailOTPLimiter,
   forgotPasswordLimiter,
   resetPasswordLimiter,
+  profileUpdateLimiter,
 } from '../../Utils/middleware/rate-limit';
 import { authentication } from '../../Middlewares/authentication.middlewares';
 import { developmentOnly } from '../../Middlewares/development.middlewares';
@@ -82,6 +83,7 @@ router.get('/profile', authentication(), authController.getProfile);
 // Update Profile
 router.patch(
   '/profile',
+  profileUpdateLimiter,
   authentication(),
   uploadLimiter,
   uploadRoute(avatarUpload, updateProfileSchema, authController.updateProfile),

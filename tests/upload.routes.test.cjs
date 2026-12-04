@@ -116,3 +116,57 @@ test('category/avatar replacements reject stale snapshots and avatar save races'
   user.save = async () => { assert.equal(user.$where.avatar, 'winner'); throw Object.assign(new Error('Race'), { name: 'DocumentNotFoundError' }); };
   await assert.rejects(authService.updateProfile(id, { avatar: 'loser' }, { value: 'winner' }), { statusCode: 409 });
 });
+
+test('profile rate budget covers JSON, multipart, and unauthenticated attempts before upload work', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ecommerce-profile-limit-'));
+  process.env.STORAGE_ROOT = root;
+  t.after(async () => {
+    for (let i = 0; i < 100 && activeUploads.size; i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(activeUploads.size, 0);
+    assert.ok(path.basename(root).startsWith('ecommerce-profile-limit-'));
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  const { profileUpdateLimiter } = require('../dist/Utils/middleware/rate-limit');
+  const { uploadLimiter } = require('../dist/Middlewares/upload.middlewares');
+  const key = '127.0.0.1';
+  const reset = async () => { await profileUpdateLimiter.resetKey(key); await uploadLimiter.resetKey(key); };
+  await reset();
+  t.mock.method(token, 'decodedToken', async () => ({ user: { _id: new Types.ObjectId(), role: 'user' }, decoded: {} }));
+  const save = t.mock.method(authService, 'updateProfile', async () => ({}));
+  const lookup = t.mock.method(storageService, 'owner', async () => ({ value: undefined }));
+  const app = express(); app.use(express.json()); app.use('/auth', authRouter); app.use(globalErrorHandler);
+  const server = app.listen(0, key);
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(async () => { await new Promise(resolve => server.close(resolve)); await reset(); });
+  const send = async (multipart = false, authenticated = true) => {
+    const headers = authenticated ? { authorization: 'user' } : {};
+    let body;
+    if (multipart) { body = new FormData(); body.append('firstName', 'Ahmed'); }
+    else { headers['content-type'] = 'application/json'; body = JSON.stringify({ firstName: 'Ahmed' }); }
+    const response = await fetch(`http://${key}:${server.address().port}/auth/profile`, { method: 'PATCH', headers, body });
+    await response.text();
+    return response;
+  };
+  for (let i = 0; i < 60; i++) assert.equal((await send()).status, 200);
+  assert.equal((await send()).status, 429);
+  assert.equal((await send(true)).status, 429);
+  assert.equal(save.mock.callCount(), 60);
+  assert.equal(lookup.mock.callCount(), 0);
+  await reset();
+  // Authentication failures still count against the shared profile budget.
+  for (let i = 0; i < 30; i++) assert.equal((await send(true, false)).status, 401);
+  // Failed authentication counts against the profile limiter but never the upload limiter.
+  for (let i = 0; i < 30; i++) assert.equal((await send()).status, 200);
+  assert.equal((await send(true, false)).status, 429);
+  await reset();
+  // Malformed multipart requests consume the independent upload budget.
+  for (let i = 0; i < 31; i++) {
+    const response = await fetch(`http://${key}:${server.address().port}/auth/profile`, {
+      method: 'PATCH', headers: { authorization: 'user', 'content-type': 'multipart/form-data' }, body: 'invalid',
+    });
+    await response.text();
+    assert.equal(response.status, i < 30 ? 400 : 429);
+  }
+  for (let i = 0; i < 29; i++) assert.equal((await send()).status, 200);
+  assert.equal((await send()).status, 429);
+});

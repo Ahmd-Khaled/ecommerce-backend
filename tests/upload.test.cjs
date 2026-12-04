@@ -333,3 +333,39 @@ test('storage failures hide internal paths and busy upload capacity fails closed
   assert.equal((await waiting).status, 200);
   await emptyStaging();
 });
+
+test('profile rejects malformed pixels, signature mismatches, oversized dimensions and decoded memory', async () => {
+  const jpeg = await sharp(png).jpeg().toBuffer();
+  const wide = await sharp({ create: { width: 8193, height: 1, channels: 3, background: 'red' } }).png().toBuffer();
+  const tall = await sharp({ create: { width: 1, height: 8193, channels: 3, background: 'red' } }).png().toBuffer();
+  for (const data of [jpeg, png.subarray(0, 45), wide, tall, Buffer.from('<svg/>')]) {
+    const form = new FormData(); form.append('avatar', new Blob([data], { type: 'image/png' }), 'avatar.png');
+    assert.equal((await send('/profile', form, 'PATCH')).status, 400);
+  }
+  process.env.UPLOAD_MAX_DECODED_BYTES = '35'; // 4 x 3 x 3-byte raster needs 36 bytes.
+  try {
+    const form = new FormData(); form.append('avatar', new Blob([png], { type: 'image/png' }), 'avatar.png');
+    assert.equal((await send('/profile', form, 'PATCH')).status, 400);
+  } finally { delete process.env.UPLOAD_MAX_DECODED_BYTES; }
+  assert.equal(calls.length, 0);
+  await emptyStaging();
+  for (const [format, mime, ext] of [['png', 'image/png', 'png'], ['jpeg', 'image/jpeg', 'jpg'], ['webp', 'image/webp', 'webp']]) {
+    const form = new FormData();
+    form.append('avatar', new Blob([await sharp(png)[format]().toBuffer()], { type: mime }), `avatar.${ext}`);
+    assert.equal((await send('/profile', form, 'PATCH')).status, 200);
+  }
+  await emptyStaging();
+});
+
+test('inspection checks actual disk bytes independently of upload metadata', async () => {
+  const { inspectImage } = require('../dist/Utils/storage/file.inspection');
+  const input = path.join(root, 'inspection-input.png');
+  const output = path.join(root, 'inspection-output.webp');
+  await fs.writeFile(input, png);
+  const file = { path: input, originalname: 'avatar.png', mimetype: 'image/png', size: png.length };
+  await assert.rejects(inspectImage({ ...file, size: 1 }, output, png.length), { statusCode: 400 });
+  await assert.rejects(inspectImage(file, output, png.length - 1), { statusCode: 400 });
+  await assert.rejects(inspectImage({ ...file, size: NaN }, output, png.length), { statusCode: 400 });
+  await assert.rejects(fs.stat(output), { code: 'ENOENT' });
+  await fs.unlink(input);
+});

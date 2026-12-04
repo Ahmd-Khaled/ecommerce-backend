@@ -25,6 +25,7 @@ export function storageConfig() {
     publicUrl: base.href.replace(/\/$/, ''),
     maxPixels: integer('UPLOAD_MAX_PIXELS', 20000000, 1, 40000000),
     maxDimension: integer('UPLOAD_MAX_DIMENSION', 8192, 1, 16384),
+    maxDecodedBytes: integer('UPLOAD_MAX_DECODED_BYTES', 160000000, 1, 320000000),
     concurrency: integer('UPLOAD_CONCURRENCY', 4, 1, 16),
     timeoutMs: integer('UPLOAD_TIMEOUT_MS', 60000, 1000, 120000),
     retentionMs: integer('UPLOAD_RETENTION_HOURS', 24, 1, 720) * 3600000,
