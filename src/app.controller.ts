@@ -25,6 +25,7 @@ import { corsOptions } from './Utils/middleware/cors';
 import helmet from 'helmet';
 import path from 'node:path';
 import cookieParser from 'cookie-parser';
+import { requestSecurity } from './Middlewares/request-security.middlewares';
 import { config } from 'dotenv';
 import { globalErrorHandler } from './Utils/response/error.response';
 import connectDB from './DB/connection';
@@ -78,6 +79,7 @@ export const bootstrap = async (): Promise<Server> => {
   app.use(cors(corsOptions()));
   app.use(helmet());
   app.use(cookieParser());
+  app.use(requestSecurity);
   app.use(languageMiddleware);
 
   // ==========================================

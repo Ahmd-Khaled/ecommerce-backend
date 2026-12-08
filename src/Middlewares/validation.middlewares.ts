@@ -10,6 +10,8 @@ type ValidationErrorType = Array<{
 }>;
 
 const requestSections: KeyReqType[] = ['body', 'params', 'query', 'headers', 'cookies'];
+const opaqueFields = new Set(['password', 'confirmPassword', 'currentPassword', 'newPassword', 'token', 'idToken']);
+const unsafeKeys = new Set(['__proto__', 'prototype', 'constructor']);
 
 // Defense in depth for this plain-text API, NOT an HTML sanitizer. Rendering
 // still requires context-aware output encoding and URL scheme allowlists.
@@ -43,7 +45,7 @@ const containsUnsafeMarkup = (input: string): boolean => {
   return true;
 };
 
-const inspectSection = (value: unknown): ValidationErrorType[number]['issues'] => {
+const inspectSection = (value: unknown, section: KeyReqType): ValidationErrorType[number]['issues'] => {
   const pending: Array<{ value: unknown; path: (string | number)[] }> = [{ value, path: [] }];
   const seen = new WeakSet<object>();
   let visited = 0;
@@ -53,12 +55,18 @@ const inspectSection = (value: unknown): ValidationErrorType[number]['issues'] =
       return [{ message: 'Request section is too complex', path: [] }];
     }
     if (typeof current.value === 'string') {
-      if (containsUnsafeMarkup(current.value)) {
+      if (current.value.length > 16_384) return [{ message: 'String is too long', path: current.path }];
+      const field = current.path.at(-1);
+      if (section !== 'headers' && section !== 'cookies'
+        && !(section === 'body' && typeof field === 'string' && opaqueFields.has(field))
+        && containsUnsafeMarkup(current.value)) {
         return [{ message: 'Potentially unsafe markup or executable content', path: current.path }];
       }
     } else if (current.value && typeof current.value === 'object') {
-      if (seen.has(current.value)) continue;
+      if (seen.has(current.value)) return [{ message: 'Repeated object reference', path: current.path }];
       seen.add(current.value);
+      if (Array.isArray(current.value) && current.value.length > 1000)
+        return [{ message: 'Array is too large', path: current.path }];
       // Zod can produce Dates, Buffers and other non-JSON values.
       const prototype = Object.getPrototypeOf(current.value);
       if (!Array.isArray(current.value) && prototype !== Object.prototype && prototype !== null) continue;
@@ -67,7 +75,7 @@ const inspectSection = (value: unknown): ValidationErrorType[number]['issues'] =
         return [{ message: 'Request section is too complex', path: [] }];
       }
       for (const [key, child] of entries) {
-        if (containsUnsafeMarkup(key)) {
+        if (key.length > 256 || unsafeKeys.has(key) || key.startsWith('$') || key.includes('.') || containsUnsafeMarkup(key)) {
           // Do not reflect attacker-controlled property names in errors.
           return [{ message: 'Unsafe property name', path: current.path }];
         }
@@ -86,8 +94,13 @@ export const validations = (schema: SchemaType): RequestHandler => {
     // Inspect even sections omitted from the route's schema, before Zod strips
     // unknown properties or applies transformations.
     for (const key of requestSections) {
-      const issues = inspectSection(req[key]);
+      const issues = inspectSection(req[key], key);
       if (issues.length) validationErrors.push({ key, issues });
+    }
+    // Scalar query APIs must reject repeated parameters before numeric coercion.
+    // No current route accepts query arrays or nested filter objects.
+    if (req.query && Object.values(req.query).some(value => typeof value === 'object' && value !== null)) {
+      validationErrors.push({ key: 'query', issues: [{ message: 'Query parameters must be scalar values', path: [] }] });
     }
     if (validationErrors.length) {
       throw new BadRequestException('Validation Error', { cause: validationErrors });
@@ -109,7 +122,7 @@ export const validations = (schema: SchemaType): RequestHandler => {
         });
       } else {
         parsedSections[key] = validationResults.data;
-        const issues = inspectSection(validationResults.data);
+        const issues = inspectSection(validationResults.data, key);
         if (issues.length) validationErrors.push({ key, issues });
       }
     }
