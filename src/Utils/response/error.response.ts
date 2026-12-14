@@ -59,6 +59,7 @@ export const globalErrorHandler = (
   }
   if (res.headersSent) return next(err);
   return res.status(err.statusCode || 500).json({
+    success: false,
     message: err.message || 'Something went wrong',
     stack: process.env.MODE === 'DEV' ? err.stack : undefined,
     cause: process.env.MODE === 'DEV' ? err.cause : undefined,

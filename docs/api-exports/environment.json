@@ -1,0 +1,139 @@
+{
+  "id": "70ace7f0-3262-43bc-adb5-7356ad349d1b",
+  "name": "Ecommerce Backend — Local",
+  "values": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:4000",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "adminToken",
+      "value": "",
+      "enabled": true,
+      "type": "secret"
+    },
+    {
+      "key": "customerToken",
+      "value": "",
+      "enabled": true,
+      "type": "secret"
+    },
+    {
+      "key": "productId",
+      "value": "507f1f77bcf86cd799439011",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "categoryId",
+      "value": "507f1f77bcf86cd799439012",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "orderId",
+      "value": "507f1f77bcf86cd799439013",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "addressId",
+      "value": "507f1f77bcf86cd799439014",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "bannerId",
+      "value": "507f1f77bcf86cd799439015",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "reviewId",
+      "value": "507f1f77bcf86cd799439016",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "adminId",
+      "value": "507f1f77bcf86cd799439017",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "customerId",
+      "value": "507f1f77bcf86cd799439018",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "slug",
+      "value": "wireless-headphones",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "logId",
+      "value": "550e8400-e29b-41d4-a716-446655440000",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "ownerId",
+      "value": "507f1f77bcf86cd799439011",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "module",
+      "value": "products",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "folder",
+      "value": "images",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "filename",
+      "value": "550e8400-e29b-41d4-a716-446655440000.webp",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "idempotencyKey",
+      "value": "checkout_20261214_0001",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "paymentIdempotencyKey",
+      "value": "payment_20261214_0001",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "stripeSignature",
+      "value": "",
+      "enabled": true,
+      "type": "secret"
+    },
+    {
+      "key": "cursor",
+      "value": "",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "acceptLanguage",
+      "value": "en",
+      "enabled": true,
+      "type": "default"
+    }
+  ],
+  "_postman_variable_scope": "environment"
+}
